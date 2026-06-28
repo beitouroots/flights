@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Flights">
+<meta name="theme-color" content="#0a0a0a">
+<title>Flights</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icon-167.png">
+<link rel="apple-touch-icon" sizes="152x152" href="icon-152.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<style>
+  :root{
+    --bg:#0a0a0a;
+    --tile:#141414;
+    --tile-top:#1c1c1c;
+    --tile-edge:#000;
+    --ink:#f4f4f2;              /* split-flap glyph color (classic white) */
+    --muted:#7d8794;
+    --accent:#7B4ADB;          /* Beitou Roots purple */
+    --green:#37d05a;
+    --amber:#f5b740;
+    --red:#ef5b52;
+    --blue:#5aa9ff;
+    --rowgap:6px;
+    --tileW:24px;
+    --tileH:34px;
+    --fs:22px;
+    --hp:0px;                   /* burn-in shift x */
+    --vp:0px;                   /* burn-in shift y */
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  body{display:flex;flex-direction:column;height:100vh;height:100dvh;
+    color:var(--ink);user-select:none;}
+
+  /* subtle vignette for depth */
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:5;
+    background:radial-gradient(120% 120% at 50% 38%,transparent 55%,rgba(0,0,0,.55) 100%);}
+
+  /* ---------- HEADER ---------- */
+  .head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
+    padding:10px 18px 8px;gap:14px;position:relative;z-index:10;
+    transform:translate(var(--hp),var(--vp));}
+  .brand{display:flex;align-items:center;gap:10px;min-width:0;}
+  .mark{width:30px;height:30px;border-radius:7px;flex:none;
+    background:linear-gradient(135deg,var(--accent),#5a30b0);
+    color:#fff;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;
+    box-shadow:0 2px 10px rgba(123,74,219,.45);}
+  .apt{display:flex;flex-direction:column;line-height:1.05;min-width:0;}
+  .apt .iata{font-size:19px;font-weight:800;letter-spacing:.14em;color:#fff;}
+  .apt .name{font-size:11px;color:var(--muted);letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw;}
+
+  .center{display:flex;align-items:center;gap:18px;}
+  .toggle{display:flex;background:#15151a;border:1px solid #26262e;border-radius:9px;overflow:hidden;}
+  .toggle button{background:transparent;border:none;color:var(--muted);font-size:12px;font-weight:700;
+    letter-spacing:.12em;padding:8px 16px;cursor:pointer;text-transform:uppercase;transition:.2s;}
+  .toggle button.on{background:var(--accent);color:#fff;}
+
+  .right{display:flex;align-items:center;gap:14px;}
+  .clock{text-align:right;line-height:1.05;font-variant-numeric:tabular-nums;}
+  .clock .t{font-size:22px;font-weight:700;color:#fff;letter-spacing:.04em;}
+  .clock .d{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;}
+  .iconbtn{background:#15151a;border:1px solid #26262e;color:#cfd4da;border-radius:8px;
+    width:38px;height:38px;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none;}
+  .iconbtn:active{background:#22222a;}
+
+  /* ---------- COLUMN HEADERS ---------- */
+  .colhead{flex:0 0 auto;display:flex;align-items:center;gap:var(--colgap,10px);
+    padding:6px 18px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.16em;
+    text-transform:uppercase;border-top:1px solid #1b1b1f;border-bottom:1px solid #1b1b1f;background:#0d0d0f;
+    transform:translate(var(--hp),var(--vp));z-index:8;}
+  .colhead .c{flex:none;text-align:left;}
+
+  /* ---------- BOARD ---------- */
+  .board{flex:1 1 auto;min-height:0;overflow:hidden;padding:10px 18px 6px;
+    transform:translate(var(--hp),var(--vp));}
+  .rows{display:flex;flex-direction:column;gap:var(--rowgap);}
+  .row{display:flex;align-items:center;gap:var(--colgap,10px);}
+  .col{display:flex;gap:2px;flex:none;}
+
+  /* a single split-flap tile */
+  .flap{position:relative;flex:none;
+    width:var(--tileW);height:var(--tileH);
+    background:linear-gradient(180deg,var(--tile-top) 0 49.5%, var(--tile) 50.5% 100%);
+    border-radius:3px;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.03), 0 1px 2px rgba(0,0,0,.6);
+    display:flex;align-items:center;justify-content:center;
+    font-size:var(--fs);font-weight:700;color:var(--ink);
+    font-variant-numeric:tabular-nums;line-height:1;overflow:hidden;
+    text-shadow:0 1px 1px rgba(0,0,0,.6);}
+  /* the horizontal seam down the middle of a real flap */
+  .flap::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;
+    background:rgba(0,0,0,.7);box-shadow:0 1px 0 rgba(255,255,255,.04);transform:translateY(-.5px);}
+  /* two identical classes we alternate between so the animation re-triggers each
+     flap step WITHOUT a forced reflow (void offsetWidth) — critical for old iPads */
+  .flap.flip1{animation:flap .13s ease-out;}
+  .flap.flip2{animation:flap .13s ease-out;}
+  @keyframes flap{
+    0%{transform:scaleY(.62) translateY(-7%);filter:brightness(1.5);}
+    55%{transform:scaleY(1.04);filter:brightness(.86);}
+    100%{transform:scaleY(1);filter:brightness(1);}
+  }
+  .flap.accent{color:var(--accentglyph,var(--ink));}
+
+  /* status colors applied to the STATUS column tiles */
+  .col.status.s-green .flap{color:var(--green);}
+  .col.status.s-amber .flap{color:var(--amber);}
+  .col.status.s-red .flap{color:var(--red);}
+  .col.status.s-blue .flap{color:var(--blue);}
+  .col.status.s-white .flap{color:var(--ink);}
+
+  /* airline IATA badge (optional) */
+  .badge{flex:none;display:flex;align-items:center;justify-content:center;
+    height:var(--tileH);min-width:calc(var(--tileH)*1.18);padding:0 6px;border-radius:4px;
+    font-size:calc(var(--fs)*.62);font-weight:800;letter-spacing:.06em;color:#0a0a0a;
+    background:#cfd4da;text-shadow:none;}
+
+  /* amber theme */
+  body.amber{--ink:#ffb000;--accentglyph:#ffd479;}
+  body.amber .badge{background:#3a2a00;color:#ffce5e;}
+  body.amber .col.status.s-white .flap{color:#ffb000;}
+
+  /* optional scanline overlay */
+  body.scan::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:6;opacity:.5;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px);}
+
+  .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:var(--muted);font-size:14px;letter-spacing:.1em;text-transform:uppercase;}
+
+  /* ---------- AUDIO GATE ---------- */
+  .gate{position:fixed;inset:0;z-index:9000;background:rgba(6,6,8,.92);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    text-align:center;padding:24px;backdrop-filter:blur(2px);}
+  .gate .gmark{width:64px;height:64px;border-radius:15px;
+    background:linear-gradient(135deg,var(--accent),#5a30b0);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:800;
+    box-shadow:0 8px 30px rgba(123,74,219,.5);}
+  .gate h1{margin:0;font-size:26px;font-weight:800;letter-spacing:.04em;color:#fff;}
+  .gate p{margin:0;color:var(--muted);font-size:14px;max-width:360px;line-height:1.5;}
+  .gate .go{margin-top:6px;background:var(--accent);color:#fff;border:none;border-radius:11px;
+    padding:14px 34px;font-size:16px;font-weight:800;letter-spacing:.04em;cursor:pointer;}
+  .gate .go:active{background:#6a3fc4;}
+  .gate .skip{background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;text-decoration:underline;}
+
+  /* ---------- SETTINGS ---------- */
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9500;display:none;}
+  .scrim.show{display:block;}
+  .panel{position:fixed;top:0;right:0;height:100%;width:min(92vw,380px);z-index:9600;
+    background:#101015;border-left:1px solid #24242c;transform:translateX(100%);
+    transition:transform .28s ease;display:flex;flex-direction:column;}
+  .panel.show{transform:translateX(0);}
+  .panel header{display:flex;align-items:center;justify-content:space-between;
+    padding:18px 18px 14px;border-bottom:1px solid #20202a;}
+  .panel header h2{margin:0;font-size:17px;font-weight:800;letter-spacing:.03em;color:#fff;}
+  .panel .body{padding:16px 18px 28px;overflow-y:auto;flex:1;}
+  .fld{margin-bottom:18px;}
+  .fld label{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--muted);margin-bottom:7px;}
+  .fld input[type=text],.fld input[type=number],.fld input[type=password],.fld select{
+    width:100%;background:#0a0a0e;color:#fff;border:1px solid #2a2a34;border-radius:8px;
+    padding:11px 12px;font-size:15px;}
+  .fld .hint{font-size:11px;color:#5f6772;margin-top:6px;line-height:1.4;}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+  .chip{background:#0a0a0e;border:1px solid #2a2a34;color:#cfd4da;border-radius:7px;padding:6px 9px;font-size:12px;font-weight:700;letter-spacing:.04em;cursor:pointer;}
+  .chip:active{background:#1a1a22;} .chip.on{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .fld .hint a{color:var(--accent);}
+  .seg{display:flex;background:#0a0a0e;border:1px solid #2a2a34;border-radius:8px;overflow:hidden;}
+  .seg button{flex:1;background:transparent;border:none;color:var(--muted);
+    padding:10px 0;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:.04em;}
+  .seg button.on{background:var(--accent);color:#fff;}
+  .sw{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid #1a1a22;}
+  .sw:last-child{border-bottom:none;}
+  .sw span{font-size:14px;color:#e6e9ee;}
+  .sw small{display:block;font-size:11px;color:#5f6772;margin-top:2px;}
+  .knob{width:46px;height:27px;border-radius:14px;background:#2a2a34;position:relative;cursor:pointer;flex:none;transition:.2s;}
+  .knob::after{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:50%;background:#fff;transition:.2s;}
+  .knob.on{background:var(--accent);} .knob.on::after{left:22px;}
+  .save{width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;
+    padding:14px 0;font-size:15px;font-weight:800;letter-spacing:.03em;cursor:pointer;margin-top:6px;}
+  .save:active{background:#6a3fc4;}
+  .ver{text-align:center;color:#3a3a44;font-size:11px;margin-top:18px;letter-spacing:.1em;}
+  .statusline{font-size:11px;color:var(--muted);margin-top:10px;text-align:center;letter-spacing:.04em;}
+
+  /* ---------- PRO ---------- */
+  .lockchip{font-size:10px;font-weight:800;letter-spacing:.06em;color:#ffce5e;background:#3a2a00;border-radius:5px;padding:2px 6px;margin-left:6px;}
+  .lk{font-size:10px;opacity:.85;margin-left:3px;}
+  .proband{display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,rgba(123,74,219,.18),rgba(123,74,219,.06));
+    border:1px solid #3a2f55;border-radius:12px;padding:12px 14px;margin-bottom:18px;cursor:pointer;}
+  .proband .pi{font-size:20px;} .proband b{color:#fff;font-size:14px;} .proband small{display:block;color:var(--muted);font-size:12px;}
+  body.pro .proband{background:rgba(63,224,160,.08);border-color:#214a3a;}
+  .pw{position:fixed;inset:0;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;z-index:9800;padding:18px;}
+  .pw.show{display:flex;}
+  .pwbox{background:#15151b;border:1px solid #2a2a34;border-radius:18px;padding:26px 22px 20px;width:min(92vw,360px);text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.6);}
+  .pwbox .pm{width:60px;height:60px;border-radius:15px;margin:0 auto 14px;background:linear-gradient(135deg,var(--accent),#5a30b0);color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800;}
+  .pwbox h2{margin:0 0 4px;color:#fff;font-size:21px;font-weight:800;}
+  .pwbox .price{color:var(--accent);font-weight:800;font-size:15px;margin-bottom:14px;}
+  .pwbox ul{list-style:none;margin:0 0 18px;padding:0;text-align:left;}
+  .pwbox li{color:#e6e9ee;font-size:14px;padding:7px 0 7px 26px;position:relative;}
+  .pwbox li::before{content:"✓";position:absolute;left:0;color:var(--accent);font-weight:800;}
+  .pwbox .buy{width:100%;background:var(--accent);color:#fff;border:none;border-radius:11px;padding:14px 0;font-size:16px;font-weight:800;cursor:pointer;}
+  .pwbox .rest{background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;margin-top:12px;text-decoration:underline;}
+  .pwbox .close{background:none;border:none;color:#5f6772;font-size:13px;cursor:pointer;margin-top:10px;display:block;width:100%;}
+  .pwbox .note{color:#5f6772;font-size:11px;margin-top:10px;line-height:1.4;}
+
+  /* ---------- WALL MODE CARD ---------- */
+  .wm{position:fixed;inset:0;background:rgba(0,0,0,.84);display:none;align-items:center;justify-content:center;z-index:9700;padding:18px;}
+  .wm.show{display:flex;}
+  .wmbox{background:#15151b;border:1px solid #2a2a34;border-radius:16px;padding:22px 20px 18px;width:min(92vw,380px);box-shadow:0 18px 50px rgba(0,0,0,.6);}
+  .wmbox h2{margin:0 0 4px;color:#fff;font-size:19px;font-weight:800;display:flex;align-items:center;gap:9px;}
+  .wmbox h2 .mk{width:24px;height:24px;background:var(--accent);color:#fff;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;}
+  .wmbox p.sub{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.45;}
+  .wmbox ol{margin:0 0 4px;padding:0;list-style:none;counter-reset:s;}
+  .wmbox li{position:relative;counter-increment:s;padding:0 0 14px 38px;color:#e6e9ee;font-size:14px;line-height:1.45;}
+  .wmbox li:last-child{padding-bottom:0;}
+  .wmbox li:before{content:counter(s);position:absolute;left:0;top:-1px;width:26px;height:26px;background:var(--accent);color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;}
+  .wmbox li b{color:#fff;}
+  .wmbox .path{display:inline-block;background:#0a0a0e;border:1px solid #2a2a34;border-radius:5px;padding:2px 7px;font-size:12px;color:#cfd4da;margin-top:4px;}
+  .wmbtn{width:100%;padding:13px 0;border-radius:10px;background:var(--accent);color:#fff;border:none;font-size:15px;font-weight:800;cursor:pointer;margin-top:18px;}
+
+  #nosleep{position:fixed;width:2px;height:2px;opacity:.01;pointer-events:none;left:-1px;top:-1px;z-index:-1;}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="brand">
+      <div class="mark">✈</div>
+      <div class="apt"><span class="iata" id="aptIata">SFO</span><span class="name" id="aptName">San Francisco International</span></div>
+    </div>
+    <div class="center">
+      <div class="toggle">
+        <button id="depBtn" class="on" onclick="setDir('Departure')">Departures</button>
+        <button id="arrBtn" onclick="setDir('Arrival')">Arrivals</button>
+      </div>
+    </div>
+    <div class="right">
+      <div class="clock"><div class="t" id="clockT">--:--</div><div class="d" id="clockD">---</div></div>
+      <button class="iconbtn" onclick="openSettings()" title="Settings">⚙</button>
+    </div>
+  </div>
+
+  <div class="colhead" id="colhead"></div>
+
+  <div class="board" id="board">
+    <div class="rows" id="rows"></div>
+    <div class="empty" id="empty" style="display:none">Loading schedule…</div>
+  </div>
+
+  <!-- AUDIO GATE -->
+  <div class="gate" id="gate">
+    <div class="gmark">✈</div>
+    <h1>Flights</h1>
+    <p>Tap to start the board. This unlocks the split-flap clack and the always-on display.</p>
+    <button class="go" onclick="startBoard()">Start the board</button>
+    <button class="skip" onclick="startBoard(true)">Start without sound</button>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="scrim" id="scrim" onclick="closeSettings()"></div>
+  <div class="panel" id="panel">
+    <header><h2>Settings</h2><button class="iconbtn" onclick="closeSettings()">✕</button></header>
+    <div class="body">
+      <div class="proband" id="proband" onclick="openPaywall()">
+        <div class="pi" id="proIcon">★</div>
+        <div><b id="proTitle">Unlock Flights Pro</b><small id="proSub">The Amber and Scanline looks, plus every future theme. $1.99</small></div>
+      </div>
+      <div class="fld">
+        <label>Home airport (IATA code)</label>
+        <input type="text" id="setIata" maxlength="3" placeholder="SFO" autocapitalize="characters" spellcheck="false">
+        <div class="hint">Type any 3-letter code, or quick-pick a popular airport:</div>
+        <div class="chips" id="aptChips"></div>
+      </div>
+      <div class="fld">
+        <label>Data source</label>
+        <div class="seg" id="modeSeg">
+          <button data-mode="live">Live</button>
+          <button data-mode="demo">Demo</button>
+        </div>
+        <div class="hint">Live shows real flights for your airport. Demo is the offline fallback so the board is never blank.</div>
+      </div>
+      <div class="fld" id="keyFld">
+        <label>RapidAPI key (AeroDataBox)</label>
+        <input type="password" id="setKey" placeholder="x-rapidapi-key" spellcheck="false" autocomplete="off">
+        <div class="hint">Free key at <a href="https://rapidapi.com/aedbx-aedbx/api/aerodatabox" target="_blank">rapidapi.com → AeroDataBox</a>. Use a 10–15 min refresh to stay inside the free tier 24/7.</div>
+      </div>
+      <div class="fld">
+        <label>Refresh interval (minutes)</label>
+        <input type="number" id="setRefresh" min="2" max="120" step="1" value="12">
+      </div>
+      <div class="fld">
+        <label>Theme</label>
+        <div class="seg" id="themeSeg">
+          <button data-theme="classic">Classic</button>
+          <button data-theme="amber">Amber<span class="lk">🔒</span></button>
+        </div>
+      </div>
+      <div class="fld">
+        <div class="sw"><div><span>Flip-clack sound</span><small>The classic Solari clatter on each flip</small></div><div class="knob" id="kSound" onclick="toggleKnob('sound')"></div></div>
+        <div class="sw"><div><span>Auto-cycle Dep / Arr</span><small>Switch boards every 20 s, hands-free</small></div><div class="knob" id="kCycle" onclick="toggleKnob('cycle')"></div></div>
+        <div class="sw"><div><span>Burn-in shift</span><small>Nudges the board 1px to protect old screens</small></div><div class="knob" id="kBurn" onclick="toggleKnob('burn')"></div></div>
+        <div class="sw"><div><span>Airline badge</span><small>Show the 2-letter airline code chip</small></div><div class="knob" id="kBadge" onclick="toggleKnob('badge')"></div></div>
+        <div class="sw"><div><span>Scanline texture <span class="lockchip" id="scanLock">PRO</span></span><small>Subtle CRT-style overlay</small></div><div class="knob" id="kScan" onclick="toggleKnob('scan')"></div></div>
+      </div>
+      <button class="save" onclick="applySettings()">Apply</button>
+      <button class="save" style="background:#15151a;color:#cfd4da;border:1px solid #26262e" onclick="showWall()">Wall Mode setup</button>
+      <div class="statusline" id="statusLine"></div>
+      <div class="ver">Flights · Beitou Roots</div>
+    </div>
+  </div>
+
+  <!-- PAYWALL -->
+  <div class="pw" id="paywall">
+    <div class="pwbox">
+      <div class="pm">✈</div>
+      <h2>Flights Pro</h2>
+      <div class="price">One-time $1.99 · yours forever</div>
+      <ul>
+        <li>The classic Amber board look</li>
+        <li>CRT scanline texture</li>
+        <li>Every future board theme</li>
+      </ul>
+      <button class="buy" onclick="buyPro()">Unlock for $1.99</button>
+      <button class="rest" onclick="restorePro()">Restore purchase</button>
+      <button class="close" onclick="closePaywall()">Maybe later</button>
+      <div class="note" id="pwNote"></div>
+    </div>
+  </div>
+
+  <!-- WALL MODE -->
+  <div class="wm" id="wallModal">
+    <div class="wmbox">
+      <h2><span class="mk">✈</span>Wall Mode</h2>
+      <p class="sub">Turn an old iPad into an always-on departures board that never sleeps.</p>
+      <ol>
+        <li><b>Keep it on power.</b> A 24/7 wall display should always be charging.</li>
+        <li><b>Stop the screen locking.</b><br><span class="path">Settings › Display &amp; Brightness › Auto-Lock › Never</span></li>
+        <li><b>Add Flights to your Home Screen</b> for true full-screen.<br><span class="path">Share ↑ › Add to Home Screen</span></li>
+      </ol>
+      <button class="wmbtn" onclick="hideWall()">Got it — go live</button>
+    </div>
+  </div>
+
+  <video id="nosleep" muted playsinline loop preload="auto" disablepictureinpicture></video>
+
+<script>
+"use strict";
+/* ============================================================================
+   Flights — split-flap airport board. Self-contained, no dependencies.
+   Beitou Roots, Inc.  Default SFO; user-selectable home airport.
+   Data: AeroDataBox (RapidAPI) for live; seeded evolving schedule for demo.
+   ========================================================================== */
+
+const CHARSET = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.+-";
+const CFG_KEY = "fleetboard.cfg.v1";
+
+/* ---------- REAL DATA KEY ----------------------------------------------------
+   Paste the Beitou Roots AeroDataBox (RapidAPI) key here. With a key present the
+   board shows REAL live flights for everyone by default (same pattern as Tickers'
+   embedded Finnhub key). Note: a client-side key is visible to anyone who views
+   source, and all users share its RapidAPI quota — use a paid AeroDataBox plan for
+   real volume, and the refresh interval (default 12 min) controls the spend.
+   If left blank, the board falls back to the offline demo so it is never blank. */
+const EMBEDDED_KEY = "3435357d2amsha5c655e216e046fp10e7bdjsnff3c9b8582bb";
+
+/* SELF_USE = a private Tickers-style web app for us: every feature unlocked, no
+   paywall, no App Store. Flip to false later if we ever sell it. */
+const SELF_USE = true;
+
+/* ---------- config / persistence ---------- */
+const DEFAULTS = {
+  iata:"SFO", mode:"live", key:"", refresh:20, theme:"classic",
+  sound:true, cycle:true, burn:true, badge:true, scan:false
+};
+function activeKey(){ return (cfg.key && cfg.key.trim()) || EMBEDDED_KEY || ""; }
+function loadCfg(){
+  try{ const j=JSON.parse(localStorage.getItem(CFG_KEY)); if(j&&typeof j==="object") return {...DEFAULTS,...j}; }catch(e){}
+  return {...DEFAULTS};
+}
+function saveCfg(){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){} }
+let cfg = loadCfg();
+
+/* ---------- airport name lookup (display only; live mode overrides) ---------- */
+const APT_NAMES = {
+  SFO:"San Francisco International", JFK:"New York · John F. Kennedy", LAX:"Los Angeles International",
+  ORD:"Chicago O'Hare", LHR:"London Heathrow", SEA:"Seattle–Tacoma", DEN:"Denver International",
+  ATL:"Atlanta · Hartsfield-Jackson", DFW:"Dallas/Fort Worth", BOS:"Boston Logan",
+  MIA:"Miami International", LAS:"Las Vegas · Harry Reid", PHX:"Phoenix Sky Harbor",
+  EWR:"Newark Liberty", SJC:"San José Mineta", OAK:"Oakland International",
+  CDG:"Paris Charles de Gaulle", NRT:"Tokyo Narita", HND:"Tokyo Haneda", SIN:"Singapore Changi",
+  HKG:"Hong Kong International", DXB:"Dubai International", SYD:"Sydney Kingsford Smith",
+  YVR:"Vancouver International", AMS:"Amsterdam Schiphol", FRA:"Frankfurt am Main",
+  ICN:"Seoul Incheon", PDX:"Portland International", SAN:"San Diego International",
+  AUS:"Austin–Bergstrom", MCO:"Orlando International", IAH:"Houston · Bush"
+};
+function aptName(iata){ return APT_NAMES[iata] || (iata+" International Airport"); }
+
+/* ---------- demo data pools ---------- */
+const AIRLINES = [
+  {code:"UA",name:"UNITED"},{code:"AA",name:"AMERICAN"},{code:"DL",name:"DELTA"},
+  {code:"WN",name:"SOUTHWEST"},{code:"AS",name:"ALASKA"},{code:"B6",name:"JETBLUE"},
+  {code:"NK",name:"SPIRIT"},{code:"F9",name:"FRONTIER"},{code:"HA",name:"HAWAIIAN"},
+  {code:"AC",name:"AIR CANADA"},{code:"BA",name:"BRITISH AW"},{code:"LH",name:"LUFTHANSA"},
+  {code:"AF",name:"AIR FRANCE"},{code:"NH",name:"ANA"},{code:"SQ",name:"SINGAPORE"},
+  {code:"EK",name:"EMIRATES"},{code:"QF",name:"QANTAS"},{code:"KL",name:"KLM"}
+];
+const DESTS = [
+  "LOS ANGELES","NEW YORK JFK","CHICAGO","SEATTLE","DENVER","BOSTON","ATLANTA",
+  "DALLAS","MIAMI","LAS VEGAS","PHOENIX","PORTLAND","SAN DIEGO","AUSTIN","NEWARK",
+  "HONOLULU","ORLANDO","HOUSTON","WASHINGTON","MINNEAPOLIS","DETROIT","SALT LAKE CITY",
+  "VANCOUVER","TORONTO","LONDON","PARIS","FRANKFURT","TOKYO HND","SINGAPORE","HONG KONG",
+  "SYDNEY","DUBAI","AMSTERDAM","SEOUL","MEXICO CITY","CABO SAN LUCAS"
+];
+const TERMS = ["1","2","3","I"];
+
+/* seeded RNG so the demo schedule is stable per day but evolves with the clock */
+function seededRand(seed){ let s=seed%2147483647; if(s<=0)s+=2147483646;
+  return ()=>{ s=(s*16807)%2147483647; return (s-1)/2147483646; }; }
+
+function buildDemo(direction){
+  const now=new Date();
+  const daySeed = now.getFullYear()*1000 + (now.getMonth()*31+now.getDate()) + (direction==="Arrival"?777:111);
+  const rnd = seededRand(daySeed);
+  const list=[];
+  // generate flights from ~90 min ago through ~14 h ahead, ~ every 9-16 min
+  let t = new Date(now.getTime() - 90*60000);
+  const end = new Date(now.getTime() + 14*3600000);
+  while(t < end){
+    const al = AIRLINES[Math.floor(rnd()*AIRLINES.length)];
+    const num = (al.code) + " " + (100 + Math.floor(rnd()*899));
+    const dest = DESTS[Math.floor(rnd()*DESTS.length)];
+    const term = TERMS[Math.floor(rnd()*TERMS.length)];
+    const gate = term + (1+Math.floor(rnd()*38));
+    // a few flights run late
+    let delayMin = 0;
+    const r = rnd();
+    if(r > 0.90) delayMin = 15 + Math.floor(rnd()*60);   // delayed
+    const cancelled = r > 0.985;
+    list.push({
+      sched:new Date(t), delayMin, cancelled,
+      number:num, airline:al.name, code:al.code,
+      place:dest, terminal:term, gate:gate
+    });
+    t = new Date(t.getTime() + (9 + Math.floor(rnd()*8))*60000);
+  }
+  return list.map(f=>finalizeFlight(f, direction, now));
+}
+
+/* compute status + revised time + sort key from current time */
+function finalizeFlight(f, direction, now){
+  const schedMs = f.sched.getTime();
+  const revised = new Date(schedMs + (f.delayMin||0)*60000);
+  const minsTo = (revised.getTime() - now.getTime())/60000;
+  let status="ON TIME", cls="s-green";
+  if(f.cancelled){ status="CANCELLED"; cls="s-red"; }
+  else if(f.delayMin>0){
+    if(minsTo < -3){ status=(direction==="Arrival"?"LANDED":"DEPARTED"); cls="s-blue"; }
+    else { status="DELAYED "+fmtHM(revised); cls="s-amber"; }
+  } else if(direction==="Arrival"){
+    if(minsTo < -8){ status="LANDED"; cls="s-blue"; }
+    else if(minsTo < 12){ status="APPROACHING"; cls="s-green"; }
+    else status="ON TIME";
+  } else {
+    if(minsTo < -3){ status="DEPARTED"; cls="s-blue"; }
+    else if(minsTo < 2){ status="GATE CLOSED"; cls="s-red"; }
+    else if(minsTo < 12){ status="BOARDING"; cls="s-amber"; }
+    else if(minsTo < 40){ status="ON TIME"; cls="s-green"; }
+    else { status="CHECK IN"; cls="s-white"; }
+  }
+  return {
+    sortMs: revised.getTime(), schedHM: fmtHM(f.sched),
+    number:f.number, code:f.code, airline:f.airline,
+    place:f.place, gate:f.gate, status, statusClass:cls
+  };
+}
+function fmtHM(d){ return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); }
+
+/* ---------- LIVE: AeroDataBox via RapidAPI ---------- */
+function localISO(d){
+  const p=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes());
+}
+async function fetchLive(direction){
+  const iata=cfg.iata.toUpperCase(), key=activeKey();
+  if(!key) throw new Error("no key");
+  const now=new Date();
+  // AeroDataBox window max 12h per call; use 12h forward
+  const from=localISO(now), to=localISO(new Date(now.getTime()+12*3600000));
+  const url=`https://aerodatabox.p.rapidapi.com/flights/airports/iata/${iata}/${from}/${to}`+
+    `?direction=${direction}&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false`;
+  const res=await fetch(url,{headers:{"x-rapidapi-key":key,"x-rapidapi-host":"aerodatabox.p.rapidapi.com"}});
+  if(!res.ok) throw new Error("HTTP "+res.status);
+  const data=await res.json();
+  const raw = direction==="Departure" ? (data.departures||[]) : (data.arrivals||[]);
+  return raw.map(it=>parseLive(it,direction,now)).filter(Boolean);
+}
+/* derive a live-feeling status from the REAL scheduled/revised times + the current
+   clock. Re-run every ~40 s between the 12-min data pulls so the board keeps moving:
+   CHECK IN -> ON TIME -> BOARDING -> GATE CLOSED -> DEPARTED (arrivals: APPROACHING ->
+   LANDED). Hard feed states (cancelled / already departed / landed) are honored. */
+function liveStatus(f, nowMs){
+  const sched=f.schedMs, revised=f.revisedMs||f.schedMs;
+  const minsTo=(revised-nowMs)/60000;
+  const rs=f.rawStatus||"";
+  if(rs.includes("cancel")) return {status:"CANCELLED", statusClass:"s-red"};
+  if(rs.includes("divert")) return {status:"DIVERTED", statusClass:"s-red"};
+  if(rs.includes("depart")&&minsTo<2) return {status:"DEPARTED", statusClass:"s-blue"};
+  if((rs.includes("arriv")||rs.includes("land"))&&minsTo<2) return {status:"LANDED", statusClass:"s-blue"};
+  const delayed = revised > sched + 60000;
+  if(f.direction==="Arrival"){
+    if(minsTo < -8) return {status:"LANDED", statusClass:"s-blue"};
+    if(minsTo < 12) return {status:"APPROACHING", statusClass:"s-green"};
+    if(delayed)     return {status:"DELAYED "+fmtHM(new Date(revised)), statusClass:"s-amber"};
+    return {status:"ON TIME", statusClass:"s-green"};
+  } else {
+    if(minsTo < -3) return {status:"DEPARTED", statusClass:"s-blue"};
+    if(minsTo < 2)  return {status:"GATE CLOSED", statusClass:"s-red"};
+    if(minsTo < 12) return {status:"BOARDING", statusClass:"s-amber"};
+    if(delayed)     return {status:"DELAYED "+fmtHM(new Date(revised)), statusClass:"s-amber"};
+    if(minsTo < 40) return {status:"ON TIME", statusClass:"s-green"};
+    return {status:"CHECK IN", statusClass:"s-white"};
+  }
+}
+function parseLive(it, direction, now){
+  try{
+    const mv = it.movement || {};
+    const apt = mv.airport || {};
+    const schedStr = mv.scheduledTime && (mv.scheduledTime.local||mv.scheduledTime.utc);
+    const revStr   = mv.revisedTime   && (mv.revisedTime.local||mv.revisedTime.utc);
+    const sched = schedStr ? new Date(schedStr.replace(" ","T")) : null;
+    const revised = revStr ? new Date(revStr.replace(" ","T")) : sched;
+    if(!sched) return null;
+    const place = (apt.municipalityName||apt.name||"").toUpperCase() || "—";
+    const f = {
+      sortMs: revised.getTime(), schedHM: fmtHM(sched),
+      schedMs: sched.getTime(), revisedMs: revised.getTime(),
+      rawStatus: (it.status||"").toLowerCase(), direction,
+      number: (it.number||"").toUpperCase(),
+      code: (it.airline && (it.airline.iata||"")) || "",
+      airline: ((it.airline&&it.airline.name)||"").toUpperCase(),
+      place, gate: (mv.gate||"").toString().toUpperCase()||"—"
+    };
+    const s=liveStatus(f, now.getTime());
+    f.status=s.status; f.statusClass=s.statusClass;
+    return f;
+  }catch(e){ return null; }
+}
+
+/* ---------- column model (fixed char widths => pixel-deterministic) ---------- */
+/* widths chosen so STATUS always fits ("GATE CLOSED"=11, "APPROACHING"=11, "DELAYED 14:25"=13).
+   With the airline badge ON, the chip carries the 2-letter code so FLIGHT only needs the number. */
+function activeCols(){
+  return [
+    {key:"schedHM", w:5,  label:"TIME"},
+    {key:"number",  w:(cfg.badge?5:7), label:"FLIGHT"},
+    {key:"place",   w:14, label:"DESTINATION"},
+    {key:"gate",    w:4,  label:"GATE"},
+    {key:"status",  w:13, label:"STATUS"}
+  ];
+}
+let COLS = activeCols();
+let TOTAL_CHARS = COLS.reduce((a,c)=>a+c.w,0);
+function refreshCols(){ COLS=activeCols(); TOTAL_CHARS=COLS.reduce((a,c)=>a+c.w,0); }
+function flightNumOnly(number, code){
+  if(!number) return "";
+  const parts=number.trim().split(/\s+/);
+  if(parts.length>1) return parts.slice(1).join("");
+  return code && number.startsWith(code) ? number.slice(code.length) : number;
+}
+const COLGAP = 14;    // px between columns
+const TILEGAP = 2;    // px between flap tiles
+const SIDE = 18;      // board horizontal padding (matches CSS)
+
+let layoutInfo = {rows:18, tileW:24, tileH:34};
+function computeLayout(){
+  const board=document.getElementById("board");
+  const W=board.clientWidth - SIDE*2;
+  const H=board.clientHeight;
+  const nGaps = COLS.length - 1;
+  // total horizontal space taken by inter-tile gaps + inter-column gaps
+  const tileGaps = (TOTAL_CHARS - COLS.length) * TILEGAP; // gaps inside columns
+  const colGaps  = nGaps * COLGAP;
+  // the airline chip eats horizontal room: its min-width ≈ tileH(1.42*tileW)*1.18 ≈ 1.68 char-widths,
+  // plus one inter-tile gap. Reserve it so the rightmost STATUS column never clips.
+  const badgeCharEquiv = cfg.badge ? 1.68 : 0;
+  const badgeExtraPx   = cfg.badge ? TILEGAP : 0;
+  let tileW = Math.floor((W - tileGaps - colGaps - badgeExtraPx) / (TOTAL_CHARS + badgeCharEquiv));
+  tileW = Math.max(10, Math.min(tileW, 56));
+  const tileH = Math.round(tileW * 1.42);
+  const rowH = tileH + parseInt(getCSS("--rowgap"));
+  let rows = Math.max(4, Math.floor((H + parseInt(getCSS("--rowgap"))) / rowH));
+  rows = Math.min(rows, 40);
+  layoutInfo = {rows, tileW, tileH};
+  const root=document.documentElement.style;
+  root.setProperty("--tileW", tileW+"px");
+  root.setProperty("--tileH", tileH+"px");
+  root.setProperty("--fs", Math.round(tileH*0.66)+"px");
+  root.setProperty("--colgap", COLGAP+"px");
+}
+function getCSS(v){ return getComputedStyle(document.documentElement).getPropertyValue(v)||"6px"; }
+
+/* ---------- build the static tile grid once per layout ---------- */
+let direction = "Departure";
+let flightCache = [];   // last fetched/sorted list
+let tileMap = [];       // [rowIndex][colIndex] = array of flap elements
+
+function buildGrid(){
+  refreshCols();
+  computeLayout();
+  const rowsEl=document.getElementById("rows");
+  rowsEl.innerHTML="";
+  tileMap=[];
+  for(let r=0;r<layoutInfo.rows;r++){
+    const row=document.createElement("div"); row.className="row";
+    const rowTiles=[];
+    COLS.forEach(col=>{
+      const c=document.createElement("div");
+      c.className="col"+(col.key==="status"?" status":"");
+      const tiles=[];
+      let badgeEl=null;
+      // optional airline chip sits before the FLIGHT column
+      if(col.key==="number" && cfg.badge){
+        badgeEl=document.createElement("div"); badgeEl.className="badge"; badgeEl.textContent="";
+        c.appendChild(badgeEl);
+      }
+      for(let i=0;i<col.w;i++){
+        const f=document.createElement("div"); f.className="flap"; f.textContent=" ";
+        f.dataset.target=" ";
+        c.appendChild(f); tiles.push(f);
+      }
+      row.appendChild(c);
+      rowTiles.push({el:c,tiles,key:col.key,w:col.w,badge:badgeEl});
+    });
+    rowsEl.appendChild(row);
+    tileMap.push(rowTiles);
+  }
+  render(true);
+}
+
+/* ---------- split-flap animation: ONE shared loop drives every rolling tile ----
+   1476 individual setIntervals + per-tile forced reflows melt an old iPad. Instead
+   we keep a Set of actively-rolling tiles and advance them all from a single timer,
+   retriggering the CSS flap by swapping between two equivalent classes (no reflow). */
+let lastClack=0;
+const rolling=new Set();
+let flipTimer=null;
+function ensureFlipLoop(){
+  if(flipTimer) return;
+  flipTimer=setInterval(()=>{
+    if(rolling.size===0){ clearInterval(flipTimer); flipTimer=null; return; }
+    rolling.forEach(t=>{
+      t._cur=(t._cur+1)%CHARSET.length;
+      t.textContent=CHARSET[t._cur];
+      if(t._fb){ t.classList.remove("flip2"); t.classList.add("flip1"); }
+      else     { t.classList.remove("flip1"); t.classList.add("flip2"); }
+      t._fb=!t._fb;
+      if(t._cur===t._dest) rolling.delete(t);
+    });
+    // one clatter per frame of the cascade (not per tile) = authentic + speaker-safe
+    if(soundReady && cfg.sound){ const now=performance.now(); if(now-lastClack>55){ clack(); lastClack=now; } }
+  }, 42);
+}
+function setFlap(tile, target, instant){
+  target = (target||" ").toUpperCase();
+  if(CHARSET.indexOf(target)<0) target=" ";
+  if(tile.dataset.target===target && !instant) return;
+  tile.dataset.target=target;
+  const dest=CHARSET.indexOf(target);
+  if(instant){ tile.textContent=target; tile._cur=dest; rolling.delete(tile); return; }
+  let cur=CHARSET.indexOf(tile.textContent); if(cur<0)cur=0;
+  tile._cur=cur; tile._dest=dest;
+  if(cur===dest){ rolling.delete(tile); return; }
+  rolling.add(tile);
+  ensureFlipLoop();
+}
+function padTo(str,w){ str=(str==null?"":(""+str)); if(str.length>w) str=str.slice(0,w); return str.padEnd(w," "); }
+
+/* fill a column's tiles, left-aligned, padded/truncated to width */
+function fillCol(colObj, value, instant){
+  const s=padTo(value, colObj.w);
+  for(let i=0;i<colObj.tiles.length;i++) setFlap(colObj.tiles[i], s[i], instant);
+}
+
+/* ---------- render current flightCache into the grid ---------- */
+function render(instant){
+  const list=flightCache;
+  for(let r=0;r<tileMap.length;r++){
+    const f=list[r];
+    const rowTiles=tileMap[r];
+    rowTiles.forEach(colObj=>{
+      // status color class on the column
+      if(colObj.key==="status"){
+        colObj.el.className="col status "+(f?f.statusClass:"s-white");
+      }
+      if(colObj.badge){
+        colObj.badge.textContent = (f && f.code) ? f.code : "";
+        colObj.badge.style.visibility = (f && f.code) ? "visible" : "hidden";
+      }
+      let val="";
+      if(f){
+        if(colObj.key==="status") val=f.status;
+        else if(colObj.key==="number") val = cfg.badge ? flightNumOnly(f.number,f.code) : f.number;
+        else val=f[colObj.key];
+      }
+      fillCol(colObj, val, instant);
+    });
+  }
+}
+
+/* ---------- data refresh ---------- */
+let refreshTimer=null;
+/* Live data is cached PER DIRECTION so flipping Departures<->Arrivals (incl. auto-cycle)
+   never spends an API call. A hard refresh fetches both directions when cycling is on,
+   else just the one being shown. */
+let liveCache={Departure:null, Arrival:null};
+function processList(list, custom){
+  const now=Date.now();
+  if(custom) return list.slice().sort((a,b)=>b.sortMs-a.sortMs).slice(0, layoutInfo.rows);
+  return list.filter(f=>f.sortMs > now - 12*60000)   // drop flights gone >12 min
+             .sort((a,b)=>a.sortMs-b.sortMs)
+             .slice(0, layoutInfo.rows);
+}
+/* show the current direction from cache, re-deriving real-flight statuses from the
+   clock so the board is correct the instant we cycle to it (no fetch) */
+function displayFromCache(instant){
+  const now=Date.now();
+  const raw=(liveCache[direction]||[]).map(f=>{
+    if(f.schedMs!=null){ const s=liveStatus(f, now); f.status=s.status; f.statusClass=s.statusClass; }
+    return f;
+  });
+  flightCache=processList(raw, false);
+  render(instant);
+}
+async function refresh(instant){
+  const sl=document.getElementById("statusLine");
+  // custom feed hook (sibling boards / sandbox demos)
+  if(typeof window.FLEETBOARD_FEED==="function"){
+    try{ const l=await window.FLEETBOARD_FEED(direction)||[]; flightCache=processList(l,true); if(sl)sl.textContent="Custom feed · "+fmtHM(new Date()); }
+    catch(e){ flightCache=processList(buildDemo(direction),false); if(sl)sl.textContent="Feed failed · demo"; }
+    render(instant); return;
+  }
+  if(cfg.mode==="live" && activeKey()){
+    const dirs = cfg.cycle ? ["Departure","Arrival"] : [direction];
+    try{
+      const res=await Promise.all(dirs.map(d=>fetchLive(d)));
+      dirs.forEach((d,i)=>liveCache[d]=res[i]);
+      if(sl) sl.textContent="Live · "+cfg.iata+" · updated "+fmtHM(new Date());
+      displayFromCache(instant);
+    }catch(e){
+      liveCache.Departure=null; liveCache.Arrival=null;
+      flightCache=processList(buildDemo(direction),false);
+      if(sl) sl.textContent="Live unavailable ("+e.message+") · demo";
+      render(instant);
+    }
+    return;
+  }
+  if(cfg.mode==="live"){
+    flightCache=processList(buildDemo(direction),false);
+    if(sl) sl.textContent="Add a RapidAPI key in Settings for live flights · demo";
+    render(instant); return;
+  }
+  flightCache=processList(buildDemo(direction),false);
+  if(sl) sl.textContent="Demo mode · "+fmtHM(new Date());
+  render(instant);
+}
+let softTimer=null;
+function scheduleRefresh(){
+  if(refreshTimer) clearInterval(refreshTimer);
+  if(softTimer) clearInterval(softTimer);
+  const ms=Math.max(2, cfg.refresh)*60000;
+  refreshTimer=setInterval(()=>refresh(false), ms);   // hard data pull (uses an API call)
+  softTimer=setInterval(softTick, 30000);             // keep-alive between pulls (no API call)
+}
+/* Every 30 s, keep the board moving WITHOUT spending an API call:
+   demo mode rebuilds its evolving schedule; live mode re-derives each real flight's
+   status from its scheduled time and the clock, so flaps flip as flights progress. */
+function softTick(){
+  if(cfg.mode==="live" && activeKey()){
+    if(liveCache[direction]) displayFromCache(false);   // re-derive statuses from the clock, no fetch
+    return;
+  }
+  refresh(false);                                       // demo evolves
+}
+
+/* ---------- direction toggle + auto-cycle ---------- */
+function setDir(d){
+  direction=d;
+  document.getElementById("depBtn").classList.toggle("on",d==="Departure");
+  document.getElementById("arrBtn").classList.toggle("on",d==="Arrival");
+  setColHead();
+  // live + already cached this direction => just show it, no API call (key for auto-cycle)
+  if(cfg.mode==="live" && activeKey() && liveCache[d]) displayFromCache(false);
+  else refresh(false);
+}
+let cycleTimer=null;
+function setupCycle(){
+  if(cycleTimer){ clearInterval(cycleTimer); cycleTimer=null; }
+  if(cfg.cycle){ cycleTimer=setInterval(()=>setDir(direction==="Departure"?"Arrival":"Departure"), 20000); }
+}
+function setColHead(){
+  const ch=document.getElementById("colhead");
+  ch.innerHTML="";
+  COLS.forEach((col,idx)=>{
+    const d=document.createElement("div");
+    d.className="c";
+    let label=col.label;
+    if(col.key==="place") label = direction==="Departure"?"DESTINATION":"ORIGIN";
+    d.textContent=label;
+    // width = tiles + badge spacer so headers line up with columns
+    let px = col.w*layoutInfo.tileW + (col.w-1)*TILEGAP;
+    if(col.key==="number" && cfg.badge) px += Math.round(layoutInfo.tileH*1.18)+TILEGAP;
+    d.style.width=px+"px";
+    ch.appendChild(d);
+  });
+}
+
+/* ---------- clock ---------- */
+function tickClock(){
+  const now=new Date();
+  document.getElementById("clockT").textContent=fmtHM(now);
+  document.getElementById("clockD").textContent=
+    now.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}).toUpperCase();
+}
+
+/* ---------- burn-in shift ---------- */
+let burnPhase=0;
+function burnShift(){
+  if(!cfg.burn){ document.documentElement.style.setProperty("--hp","0px"); document.documentElement.style.setProperty("--vp","0px"); return; }
+  burnPhase=(burnPhase+1)%4;
+  const map=[[0,0],[1,0],[1,1],[0,1]][burnPhase];
+  document.documentElement.style.setProperty("--hp",map[0]+"px");
+  document.documentElement.style.setProperty("--vp",map[1]+"px");
+}
+
+/* ---------- WebAudio flip-clack ---------- */
+let audioCtx=null, soundReady=false;
+function initAudio(){
+  try{ audioCtx=new (window.AudioContext||window.webkitAudioContext)(); soundReady=true; }catch(e){ soundReady=false; }
+}
+function clack(){
+  if(!audioCtx) return;
+  const t=audioCtx.currentTime;
+  // short filtered noise burst = the flap clatter
+  const dur=0.028;
+  const buf=audioCtx.createBuffer(1, Math.ceil(audioCtx.sampleRate*dur), audioCtx.sampleRate);
+  const ch=buf.getChannelData(0);
+  for(let i=0;i<ch.length;i++){ ch[i]=(Math.random()*2-1)*Math.pow(1-i/ch.length,2.2); }
+  const src=audioCtx.createBufferSource(); src.buffer=buf;
+  const bp=audioCtx.createBiquadFilter(); bp.type="bandpass"; bp.frequency.value=2200; bp.Q.value=0.8;
+  const g=audioCtx.createGain(); g.gain.value=0.16;
+  src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+  src.start(t); src.stop(t+dur);
+}
+
+/* ---------- audio gate / start ---------- */
+const EMBED=/[?&](autostart|embed)/.test(location.search);
+function startBoard(noSound){
+  if(!noSound){ initAudio(); if(audioCtx&&audioCtx.state==="suspended") audioCtx.resume(); }
+  document.getElementById("gate").style.display="none";
+  keepAwake();
+  buildGrid();
+  refresh(false);
+  // one-time Wall Mode prompt (skipped in embed/preview)
+  if(!EMBED){ try{ if(!localStorage.getItem("fleetboard.wallSeen")) setTimeout(showWall,800); }catch(e){} }
+}
+
+/* ---------- Pro module (shared pattern across the Beitou wall-art apps) ---------- */
+const PRO_KEY="fleetboard.pro.v1";
+function isPro(){ if(SELF_USE) return true; try{return localStorage.getItem(PRO_KEY)==="1";}catch(e){return false;} }
+function setProFlag(v){ try{localStorage.setItem(PRO_KEY,v?"1":"0");}catch(e){} }
+async function buyPro(){
+  const note=document.getElementById("pwNote");
+  if(typeof window.FB_PURCHASE_PRO==="function"){
+    try{ const ok=await window.FB_PURCHASE_PRO("com.beitouroots.fleetboard.pro"); if(ok){ grantPro(); return; } note.textContent="Purchase was not completed."; }
+    catch(e){ note.textContent="Purchase error. Please try again."; }
+    return;
+  }
+  note.textContent="In-app purchase runs in the App Store version. Get Flights on iOS to unlock Pro.";
+}
+async function restorePro(){
+  const note=document.getElementById("pwNote");
+  if(typeof window.FB_RESTORE_PRO==="function"){
+    try{ const ok=await window.FB_RESTORE_PRO(); if(ok){ grantPro(); return; } note.textContent="No previous purchase found."; }
+    catch(e){ note.textContent="Restore error. Please try again."; }
+    return;
+  }
+  note.textContent="Restore runs in the App Store version.";
+}
+function grantPro(){ setProFlag(true); document.body.classList.add("pro"); closePaywall(); syncSettingsUI(); applyTheme(); refresh(false); }
+function openPaywall(){ const n=document.getElementById("pwNote"); if(n)n.textContent=""; document.getElementById("paywall").classList.add("show"); }
+function closePaywall(){ document.getElementById("paywall").classList.remove("show"); }
+
+/* ---------- settings UI ---------- */
+function openSettings(){ syncSettingsUI(); document.getElementById("scrim").classList.add("show"); document.getElementById("panel").classList.add("show"); }
+function closeSettings(){ document.getElementById("scrim").classList.remove("show"); document.getElementById("panel").classList.remove("show"); }
+function syncSettingsUI(){
+  const pro=isPro();
+  document.body.classList.toggle("pro",pro);
+  const pb=document.getElementById("proband"); if(pb) pb.style.display = SELF_USE ? "none" : "flex";
+  document.getElementById("proTitle").textContent=pro?"Flights Pro is active":"Unlock Flights Pro";
+  document.getElementById("proSub").textContent=pro?"Thank you. All features unlocked.":"The Amber and Scanline looks, plus every future theme. $1.99";
+  document.getElementById("proIcon").textContent=pro?"✓":"★";
+  document.getElementById("setIata").value=cfg.iata;
+  buildAptChips();
+  document.getElementById("setKey").value=cfg.key;
+  document.getElementById("setRefresh").value=cfg.refresh;
+  document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.mode===cfg.mode));
+  document.querySelectorAll("#themeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.theme===cfg.theme));
+  document.querySelectorAll("#modeSeg .lk, #themeSeg .lk").forEach(s=>s.style.display=pro?"none":"inline");
+  const scanLock=document.getElementById("scanLock"); if(scanLock) scanLock.style.display=pro?"none":"inline";
+  document.getElementById("keyFld").style.display = cfg.mode==="live"?"block":"none";
+  ["sound","cycle","burn","badge","scan"].forEach(k=>{
+    const el=document.getElementById("k"+k.charAt(0).toUpperCase()+k.slice(1));
+    if(el) el.classList.toggle("on", !!cfg[k]);
+  });
+}
+document.querySelectorAll("#modeSeg button").forEach(b=>b.onclick=()=>{
+  cfg.mode=b.dataset.mode; document.querySelectorAll("#modeSeg button").forEach(x=>x.classList.toggle("on",x===b));
+  document.getElementById("keyFld").style.display = cfg.mode==="live"?"block":"none";
+});
+document.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{
+  if(b.dataset.theme==="amber" && !isPro()){ openPaywall(); return; }
+  cfg.theme=b.dataset.theme; document.querySelectorAll("#themeSeg button").forEach(x=>x.classList.toggle("on",x===b));
+});
+function toggleKnob(k){
+  if(k==="scan" && !isPro() && !cfg[k]){ openPaywall(); return; }
+  cfg[k]=!cfg[k]; const el=document.getElementById("k"+k.charAt(0).toUpperCase()+k.slice(1)); el.classList.toggle("on",cfg[k]);
+}
+/* ---------- quick-pick popular airports ---------- */
+const POPULAR_APTS=["SFO","LAX","JFK","ORD","SEA","DEN","ATL","DFW","LAS","MIA","BOS","EWR","PHX","MCO","SAN","AUS","LHR","CDG","AMS","FRA","HND","NRT","SIN","HKG","DXB","SYD","YVR","ICN"];
+function buildAptChips(){
+  const el=document.getElementById("aptChips"); if(!el) return; el.innerHTML="";
+  POPULAR_APTS.forEach(code=>{
+    const b=document.createElement("button"); b.type="button"; b.className="chip"+(code===cfg.iata?" on":""); b.textContent=code;
+    b.onclick=()=>pickAirport(code); el.appendChild(b);
+  });
+}
+function pickAirport(code){
+  document.getElementById("setIata").value=code;
+  applySettings(true);   // switch airport now, keep panel open so you can try another
+  document.querySelectorAll("#aptChips .chip").forEach(c=>c.classList.toggle("on", c.textContent===code));
+}
+function applySettings(keepOpen){
+  const iata=(document.getElementById("setIata").value||"SFO").toUpperCase().replace(/[^A-Z]/g,"").slice(0,3)||"SFO";
+  cfg.iata=iata;
+  cfg.key=document.getElementById("setKey").value.trim();
+  cfg.refresh=Math.max(2,Math.min(120,parseInt(document.getElementById("setRefresh").value)||12));
+  if(!isPro()){ if(cfg.theme==="amber")cfg.theme="classic"; cfg.scan=false; }
+  saveCfg();
+  applyTheme();
+  document.getElementById("aptIata").textContent=cfg.iata;
+  document.getElementById("aptName").textContent=aptName(cfg.iata);
+  liveCache={Departure:null, Arrival:null};   // airport/key/mode may have changed: refetch fresh
+  buildGrid();          // rebuild (badge / layout may have changed)
+  setColHead();
+  scheduleRefresh();
+  setupCycle();
+  refresh(false);
+  if(!keepOpen) closeSettings();
+}
+function applyTheme(){
+  const pro=isPro();
+  document.body.classList.toggle("amber", pro && cfg.theme==="amber");
+  document.body.classList.toggle("scan", pro && !!cfg.scan);
+}
+
+document.getElementById("paywall").addEventListener("click",e=>{ if(e.target.id==="paywall") closePaywall(); });
+
+/* ---------- Wall Mode ---------- */
+function showWall(){ document.getElementById("wallModal").classList.add("show"); }
+function hideWall(){ document.getElementById("wallModal").classList.remove("show"); try{localStorage.setItem("fleetboard.wallSeen","1");}catch(e){} keepAwake(); }
+document.getElementById("wallModal").addEventListener("click",e=>{ if(e.target.id==="wallModal") hideWall(); });
+
+/* ---------- keep awake (Wake Lock + silent video fallback) ---------- */
+let _wakeLock=null; const _hasWakeLock=("wakeLock" in navigator);
+async function acquireWake(){
+  try{ if(_hasWakeLock && document.visibilityState==="visible" && !_wakeLock){
+    _wakeLock=await navigator.wakeLock.request("screen");
+    _wakeLock.addEventListener("release",()=>{_wakeLock=null;});
+  }}catch(e){}
+}
+const _vid=document.getElementById("nosleep");
+if(_vid){ _vid.src="data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM4bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAmJ0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAAAAABAAAAAAHabWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAKABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABhW1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUVzdGJsAAAAuXN0c2QAAAAAAAAAAQAAAKlhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAAL2F2Y0MBQsAe/+EAF2dCwB7ZBCbARAAAAwAEAAADACg8WLkgAQAFaMuDyyAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAVwAAAFcAAAAAYc3R0cwAAAAAAAAABAAAABQAACAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAABQAAAAEAAAAoc3RzegAAAAAAAAAAAAAABQAAAo8AAAAKAAAACwAAAAoAAAAKAAAAFHN0Y28AAAAAAAAAAQAAA2gAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAC1pbHN0AAAAJal0b28AAAAdZGF0YQAAAAEAAAAATGF2ZjU4Ljc2LjEwMAAAAAhmcmVlAAACwG1kYXQAAAJwBgX//2zcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTYzIHIzMDYwIDVkYjZhYTYgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxlZnQgMjAwMy0yMDIxIC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2NC5odG1sIC0gb3B0aW9uczogY2FiYWM9MCByZWY9MyBkZWJsb2NrPTE6MDowIGFuYWx5c2U9MHgxOjB4MTExIG1lPWhleCBzdWJtZT03IHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTEgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxpcz0xIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS0yIHRocmVhZHM9MiBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj01IHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAAF2WIhAR8mKAANiMnJyddddddddddddeAAAAABkGaOAj4RgAAAAdBmlQCPhGAAAAABkGaYBDwjAAAAAZBmoA/wjAAAAAGQZqAP8IwA=="; }
+function startVid(){ if(_hasWakeLock||!_vid) return; const p=_vid.play(); if(p&&p.catch) p.catch(()=>{}); }
+function keepAwake(){ acquireWake(); startVid(); }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") keepAwake(); });
+window.addEventListener("focus",keepAwake);
+document.addEventListener("pointerdown",keepAwake);
+
+/* ---------- boot ---------- */
+function boot(){
+  if(isPro()) document.body.classList.add("pro");
+  document.getElementById("aptIata").textContent=cfg.iata;
+  document.getElementById("aptName").textContent=aptName(cfg.iata);
+  applyTheme();
+  tickClock(); setInterval(tickClock,1000);
+  setColHead();
+  scheduleRefresh(); setupCycle();
+  setInterval(burnShift, 90000);
+  // register service worker for PWA/offline (ignored on file://)
+  if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  }
+}
+let _rt=null;
+window.addEventListener("resize",()=>{ clearTimeout(_rt); _rt=setTimeout(()=>{ if(document.getElementById("gate").style.display==="none"){ buildGrid(); setColHead(); } },220); });
+window.addEventListener("orientationchange",()=>setTimeout(()=>{ buildGrid(); setColHead(); },350));
+boot();
+if(EMBED) startBoard(true);  // live preview inside the Studio page / kiosk auto-start
+
+/* expose for inline handlers */
+window.setDir=setDir; window.startBoard=startBoard; window.openSettings=openSettings;
+window.closeSettings=closeSettings; window.applySettings=applySettings; window.toggleKnob=toggleKnob;
+window.showWall=showWall; window.hideWall=hideWall;
+window.openPaywall=openPaywall; window.closePaywall=closePaywall; window.buyPro=buyPro; window.restorePro=restorePro;
+</script>
+</body>
+</html>
