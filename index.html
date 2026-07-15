@@ -242,6 +242,7 @@
     </div>
     <div class="right">
       <div class="clock"><div class="t" id="clockT">--:--</div><div class="d" id="clockD">---</div></div>
+      <button class="iconbtn" id="fsBtn" onclick="toggleFullscreen()" title="Full screen">⛶</button>
       <button class="iconbtn" onclick="openSettings()" title="Settings">⚙</button>
     </div>
   </div>
@@ -828,6 +829,28 @@ function tickClock(){
     now.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}).toUpperCase();
 }
 
+/* ---------- full screen ---------- */
+function fsEl(){ return document.documentElement; }
+function fsSupported(){ const el=fsEl(); return !!(el.requestFullscreen||el.webkitRequestFullscreen); }
+function isFullscreen(){ return !!(document.fullscreenElement||document.webkitFullscreenElement); }
+function toggleFullscreen(){
+  if(!isFullscreen()){
+    const el=fsEl(), req=el.requestFullscreen||el.webkitRequestFullscreen;
+    if(req) req.call(el).catch?.(()=>{});
+  } else {
+    const exit=document.exitFullscreen||document.webkitExitFullscreen;
+    if(exit) exit.call(document);
+  }
+}
+function updateFsBtn(){
+  const b=document.getElementById("fsBtn"); if(!b) return;
+  const on=isFullscreen();
+  b.textContent = on ? "⤢" : "⛶";
+  b.title = on ? "Exit full screen" : "Full screen";
+}
+document.addEventListener("fullscreenchange", updateFsBtn);
+document.addEventListener("webkitfullscreenchange", updateFsBtn);
+
 /* ---------- burn-in shift ---------- */
 let burnPhase=0;
 function burnShift(){
@@ -999,6 +1022,7 @@ function boot(){
   document.getElementById("aptIata").textContent=cfg.iata;
   document.getElementById("aptName").textContent=aptName(cfg.iata);
   applyTheme();
+  if(!fsSupported()){ const b=document.getElementById("fsBtn"); if(b) b.style.display="none"; }
   tickClock(); setInterval(tickClock,1000);
   setColHead();
   scheduleRefresh(); setupCycle();
@@ -1017,7 +1041,7 @@ if(EMBED) startBoard(true);  // live preview inside the Studio page / kiosk auto
 /* expose for inline handlers */
 window.setDir=setDir; window.startBoard=startBoard; window.openSettings=openSettings;
 window.closeSettings=closeSettings; window.applySettings=applySettings; window.toggleKnob=toggleKnob;
-window.showWall=showWall; window.hideWall=hideWall;
+window.showWall=showWall; window.hideWall=hideWall; window.toggleFullscreen=toggleFullscreen;
 window.openPaywall=openPaywall; window.closePaywall=closePaywall; window.buyPro=buyPro; window.restorePro=restorePro;
 </script>
 </body>
