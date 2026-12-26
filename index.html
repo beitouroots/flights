@@ -537,9 +537,13 @@ async function fetchLive(iata){
   const url=`https://aerodatabox.p.rapidapi.com/flights/airports/iata/${iata}`+
     `?offsetMinutes=-120&durationMinutes=720&withLeg=false&direction=Both&withCancelled=true`+
     `&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false`;
-  const res=await fetch(url,{headers:{"x-rapidapi-key":activeKey(),"x-rapidapi-host":"aerodatabox.p.rapidapi.com"}});
-  if(!res.ok) throw new Error(res.status===429 ? "free quota used up" : "HTTP "+res.status);
-  return parseFeed(iata, res.status===204 ? {} : await res.json());
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(), 30000);   // a hung call must not block later updates
+  try{
+    const res=await fetch(url,{signal:ctl.signal, headers:{"x-rapidapi-key":activeKey(),"x-rapidapi-host":"aerodatabox.p.rapidapi.com"}});
+    if(!res.ok) throw new Error(res.status===429 ? "free quota used up" : "HTTP "+res.status);
+    return parseFeed(iata, res.status===204 ? {} : await res.json());
+  }catch(e){ throw ctl.signal.aborted ? new Error("feed timed out") : e; }
+  finally{ clearTimeout(timer); }
 }
 function parseFeed(iata, data){
   const out={iata, at:Date.now(), off:null};
