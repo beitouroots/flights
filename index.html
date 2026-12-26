@@ -135,6 +135,13 @@
   .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
     color:var(--muted);font-size:14px;letter-spacing:.1em;text-transform:uppercase;}
 
+  /* ---------- SOURCE LINE (credit is required on the free data plan) ---------- */
+  .foot{flex:0 0 auto;display:flex;justify-content:space-between;gap:14px;padding:4px 18px 8px;
+    font-size:11px;letter-spacing:.06em;color:var(--muted);z-index:8;
+    transform:translate(var(--hp),var(--vp));}
+  .foot.warn #footState{color:var(--amber);font-weight:700;}
+  .foot a{color:inherit;}
+
   /* ---------- AUDIO GATE ---------- */
   .gate{position:fixed;inset:0;z-index:9000;background:rgba(6,6,8,.92);
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
@@ -254,6 +261,8 @@
     <div class="empty" id="empty" style="display:none">Loading schedule…</div>
   </div>
 
+  <div class="foot" id="foot"><span id="footState"></span><span id="footCredit" style="display:none">Flight data: <a href="https://aerodatabox.com" target="_blank" rel="noopener">AeroDataBox</a></span></div>
+
   <!-- AUDIO GATE -->
   <div class="gate" id="gate">
     <div class="gmark">✈</div>
@@ -289,11 +298,12 @@
       <div class="fld" id="keyFld">
         <label>RapidAPI key (AeroDataBox)</label>
         <input type="password" id="setKey" placeholder="x-rapidapi-key" spellcheck="false" autocomplete="off">
-        <div class="hint">Free key at <a href="https://rapidapi.com/aedbx-aedbx/api/aerodatabox" target="_blank">rapidapi.com → AeroDataBox</a>. Use a 10–15 min refresh to stay inside the free tier 24/7.</div>
+        <div class="hint">Free key at <a href="https://rapidapi.com/aedbx-aedbx/api/aerodatabox" target="_blank">rapidapi.com → AeroDataBox</a>. Leave blank to use the built-in key.</div>
       </div>
       <div class="fld">
         <label>Refresh interval (minutes)</label>
-        <input type="number" id="setRefresh" min="2" max="120" step="1" value="12">
+        <input type="number" id="setRefresh" min="2" max="360" step="1" value="150">
+        <div class="hint">The built-in free key refreshes every 150 minutes at most, so one always-on board fits the monthly allowance. Your own key can go lower.</div>
       </div>
       <div class="fld">
         <label>Theme</label>
@@ -366,7 +376,7 @@ const CFG_KEY = "fleetboard.cfg.v1";
    board shows REAL live flights for everyone by default (same pattern as Tickers'
    embedded Finnhub key). Note: a client-side key is visible to anyone who views
    source, and all users share its RapidAPI quota — use a paid AeroDataBox plan for
-   real volume, and the refresh interval (default 12 min) controls the spend.
+   real volume. Each refresh = 1 call = 2 units (free plan was 600 units/month).
    If left blank, the board falls back to the offline demo so it is never blank. */
 const EMBEDDED_KEY = "3435357d2amsha5c655e216e046fp10e7bdjsnff3c9b8582bb";
 
@@ -376,12 +386,12 @@ const SELF_USE = true;
 
 /* ---------- config / persistence ---------- */
 const DEFAULTS = {
-  iata:"SFO", mode:"live", key:"", refresh:20, theme:"classic",
+  iata:"SFO", mode:"live", key:"", refresh:150, theme:"classic", v:2,
   sound:true, cycle:true, burn:true, badge:true, scan:false
 };
 function activeKey(){ return (cfg.key && cfg.key.trim()) || EMBEDDED_KEY || ""; }
 function loadCfg(){
-  try{ const j=JSON.parse(localStorage.getItem(CFG_KEY)); if(j&&typeof j==="object") return {...DEFAULTS,...j}; }catch(e){}
+  try{ const j=JSON.parse(localStorage.getItem(CFG_KEY)); if(j&&typeof j==="object"){ if(!(j.v>=2)){ j.refresh=DEFAULTS.refresh; j.v=2; } return {...DEFAULTS,...j}; } }catch(e){}
   return {...DEFAULTS};
 }
 function saveCfg(){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){} }
@@ -482,74 +492,125 @@ function finalizeFlight(f, direction, now){
 }
 function fmtHM(d){ return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); }
 
-/* ---------- LIVE: AeroDataBox via RapidAPI ---------- */
-function localISO(d){
-  const p=n=>String(n).padStart(2,"0");
-  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes());
+/* ---------- LIVE: AeroDataBox via RapidAPI ----------
+   One call returns departures AND arrivals for a 12 h window relative to the airport's
+   own clock, so device time zone never matters. Results are kept in localStorage per
+   airport: reloads, Apply, and Dep/Arr flips reuse them instead of spending quota. */
+const FREE_MIN_REFRESH=150;             // minutes; 24/7 on the shared key = ~576 units/month
+const TAXI_MS=15*60000;                 // typical gate -> takeoff gap
+const RETRY_MIN=[5,30,120,360];         // back-off after failed calls
+const LIVE_KEY="fleetboard.live.", RETRY_KEY="fleetboard.retry.v1";
+let liveData=null;                      // {iata, at, off, Departure:[], Arrival:[]}
+let retry=readStore(RETRY_KEY)||{n:0,until:0,msg:""};
+let inFlight=false;
+
+function readStore(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }
+function writeStore(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function refreshMs(){ return Math.max(cfg.key ? 2 : FREE_MIN_REFRESH, cfg.refresh)*60000; }
+function isLive(){ return cfg.mode==="live" && !!activeKey(); }
+/* a 12 h window that starts 2 h back is useless once it is ~9 h old */
+function usable(d){ return !!d && d.iata===cfg.iata && Date.now()-d.at < 9*3600000; }
+function loadLive(){
+  if(usable(liveData)) return;
+  const d=readStore(LIVE_KEY+cfg.iata);
+  liveData = usable(d) ? d : null;
 }
-async function fetchLive(direction){
-  const iata=cfg.iata.toUpperCase(), key=activeKey();
-  if(!key) throw new Error("no key");
-  const now=new Date();
-  // AeroDataBox window max 12h per call; use 12h forward
-  const from=localISO(now), to=localISO(new Date(now.getTime()+12*3600000));
-  const url=`https://aerodatabox.p.rapidapi.com/flights/airports/iata/${iata}/${from}/${to}`+
-    `?direction=${direction}&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false`;
-  const res=await fetch(url,{headers:{"x-rapidapi-key":key,"x-rapidapi-host":"aerodatabox.p.rapidapi.com"}});
-  if(!res.ok) throw new Error("HTTP "+res.status);
-  const data=await res.json();
-  const raw = direction==="Departure" ? (data.departures||[]) : (data.arrivals||[]);
-  return raw.map(it=>parseLive(it,direction,now)).filter(Boolean);
+function purgeOldLive(){
+  try{ Object.keys(localStorage).filter(k=>k.startsWith(LIVE_KEY)).forEach(k=>{
+    const d=readStore(k); if(!d || Date.now()-d.at > 24*3600000) localStorage.removeItem(k); }); }catch(e){}
 }
-/* derive a live-feeling status from the REAL scheduled/revised times + the current
-   clock. Re-run every ~40 s between the 12-min data pulls so the board keeps moving:
-   CHECK IN -> ON TIME -> BOARDING -> GATE CLOSED -> DEPARTED (arrivals: APPROACHING ->
-   LANDED). Hard feed states (cancelled / already departed / landed) are honored. */
+function fetchDue(){
+  if(inFlight || document.visibilityState==="hidden" || Date.now()<retry.until) return false;
+  return !liveData || Date.now()-liveData.at >= refreshMs();
+}
+function offsetMin(local){
+  const m=/([+-])(\d\d):(\d\d)$/.exec(local||"");
+  if(m) return (m[1]==="-"?-1:1)*(+m[2]*60 + +m[3]);
+  return /Z$/.test(local||"") ? 0 : null;
+}
+/* wall-clock time AT THE AIRPORT for an instant */
+function fmtApt(ms){
+  if(!liveData || liveData.off==null) return fmtHM(new Date(ms));
+  return new Date(ms+liveData.off*60000).toISOString().slice(11,16);
+}
+async function fetchLive(iata){
+  const url=`https://aerodatabox.p.rapidapi.com/flights/airports/iata/${iata}`+
+    `?offsetMinutes=-120&durationMinutes=720&withLeg=false&direction=Both&withCancelled=true`+
+    `&withCodeshared=false&withCargo=false&withPrivate=false&withLocation=false`;
+  const res=await fetch(url,{headers:{"x-rapidapi-key":activeKey(),"x-rapidapi-host":"aerodatabox.p.rapidapi.com"}});
+  if(!res.ok) throw new Error(res.status===429 ? "free quota used up" : "HTTP "+res.status);
+  return parseFeed(iata, res.status===204 ? {} : await res.json());
+}
+function parseFeed(iata, data){
+  const out={iata, at:Date.now(), off:null};
+  [["Departure",data.departures],["Arrival",data.arrivals]].forEach(([dir,raw])=>{
+    out[dir]=mergeDuplicates((raw||[]).map(it=>parseLive(it,dir)).filter(Boolean));
+    if(out.off==null) for(const it of raw||[]){
+      const t=it.movement&&it.movement.scheduledTime; const o=t?offsetMin(t.local):null;
+      if(o!=null){ out.off=o; break; }
+    }
+  });
+  return out;
+}
+/* The feed sometimes lists one flight twice: a bare schedule row under the ticketed
+   airline and a live row under the operator. Keep the live row, show the ticketed code. */
+function mergeDuplicates(list){
+  const by=new Map();
+  list.forEach(f=>{
+    const k=f.number.replace(/^\S+\s*/,"")+"|"+f.apt+"|"+f.schedMs, o=by.get(k);
+    if(!o){ by.set(k,f); return; }
+    if(o.live===f.live){ by.set(k+"|"+f.code,f); return; }
+    const live=o.live?o:f, bare=o.live?f:o;
+    by.set(k,{...live, number:bare.number, code:bare.code, airline:bare.airline});
+  });
+  return [...by.values()];
+}
+/* Only the feed can say DEPARTED / LANDED. Between pulls the clock moves a flight through
+   BOARDING etc, but never claims it left. */
+function isDone(f){
+  return f.direction==="Arrival" ? /arrived/.test(f.rawStatus) : /departed|enroute|approaching|arrived/.test(f.rawStatus);
+}
 function liveStatus(f, nowMs){
-  const sched=f.schedMs, revised=f.revisedMs||f.schedMs;
-  const minsTo=(revised-nowMs)/60000;
-  const rs=f.rawStatus||"";
-  if(rs.includes("cancel")) return {status:"CANCELLED", statusClass:"s-red"};
-  if(rs.includes("divert")) return {status:"DIVERTED", statusClass:"s-red"};
-  if(rs.includes("depart")&&minsTo<2) return {status:"DEPARTED", statusClass:"s-blue"};
-  if((rs.includes("arriv")||rs.includes("land"))&&minsTo<2) return {status:"LANDED", statusClass:"s-blue"};
-  const delayed = revised > sched + 60000;
+  const est=f.estMs, minsTo=(est-nowMs)/60000, rs=f.rawStatus;
+  const S=(status,c)=>({status, statusClass:"s-"+c});
+  if(rs.includes("uncertain")) return S("CHECK AIRLINE","amber");
+  if(rs.includes("cancel")) return S("CANCELLED","red");
+  if(rs.includes("divert")) return S("DIVERTED","red");
+  const delayed = est-f.schedMs >= 5*60000;
   if(f.direction==="Arrival"){
-    if(minsTo < -8) return {status:"LANDED", statusClass:"s-blue"};
-    if(minsTo < 12) return {status:"APPROACHING", statusClass:"s-green"};
-    if(delayed)     return {status:"DELAYED "+fmtHM(new Date(revised)), statusClass:"s-amber"};
-    return {status:"ON TIME", statusClass:"s-green"};
-  } else {
-    if(minsTo < -3) return {status:"DEPARTED", statusClass:"s-blue"};
-    if(minsTo < 2)  return {status:"GATE CLOSED", statusClass:"s-red"};
-    if(minsTo < 12) return {status:"BOARDING", statusClass:"s-amber"};
-    if(delayed)     return {status:"DELAYED "+fmtHM(new Date(revised)), statusClass:"s-amber"};
-    if(minsTo < 40) return {status:"ON TIME", statusClass:"s-green"};
-    return {status:"CHECK IN", statusClass:"s-white"};
+    if(isDone(f))   return S("LANDED","blue");
+    if(minsTo < -8) return S("DUE","white");
+    if(minsTo < 12) return S("APPROACHING","green");
+    return delayed ? S("DELAYED "+fmtApt(est),"amber") : S("ON TIME","green");
   }
+  if(isDone(f))   return S("DEPARTED","blue");
+  if(minsTo < -3) return S("DEPARTING","white");
+  if(minsTo < 2)  return S("GATE CLOSED","red");
+  if(minsTo < 12) return S("BOARDING","amber");
+  if(delayed)     return S("DELAYED "+fmtApt(est),"amber");
+  return minsTo < 40 ? S("ON TIME","green") : S("CHECK IN","white");
 }
-function parseLive(it, direction, now){
+function parseLive(it, direction){
   try{
-    const mv = it.movement || {};
-    const apt = mv.airport || {};
-    const schedStr = mv.scheduledTime && (mv.scheduledTime.local||mv.scheduledTime.utc);
-    const revStr   = mv.revisedTime   && (mv.revisedTime.local||mv.revisedTime.utc);
-    const sched = schedStr ? new Date(schedStr.replace(" ","T")) : null;
-    const revised = revStr ? new Date(revStr.replace(" ","T")) : sched;
-    if(!sched) return null;
-    const place = (apt.municipalityName||apt.name||"").toUpperCase() || "—";
-    const f = {
-      sortMs: revised.getTime(), schedHM: fmtHM(sched),
-      schedMs: sched.getTime(), revisedMs: revised.getTime(),
-      rawStatus: (it.status||"").toLowerCase(), direction,
-      number: (it.number||"").toUpperCase(),
-      code: (it.airline && (it.airline.iata||"")) || "",
-      airline: ((it.airline&&it.airline.name)||"").toUpperCase(),
-      place, gate: (mv.gate||"").toString().toUpperCase()||"—"
+    const mv=it.movement||{}, apt=mv.airport||{}, al=it.airline||{};
+    const ms=t=>{ const v=t&&(t.utc||t.local); return v ? Date.parse(v.replace(" ","T")) : NaN; };
+    const number=(it.number||"").toUpperCase();
+    // airline flights only: business jets have no IATA airline, a tail number, or NetJets' 1I
+    if(!al.iata || al.iata==="1I" || !/^\S+ \d{1,4}$/.test(number)) return null;
+    const schedMs=ms(mv.scheduledTime); if(isNaN(schedMs)) return null;
+    const revMs=ms(mv.revisedTime), rwyMs=ms(mv.runwayTime);
+    let estMs=isNaN(revMs)?schedMs:revMs;
+    const rawStatus=(it.status||"").toLowerCase();
+    // Airlines often leave the gate time untouched while the predicted takeoff slips.
+    if(direction==="Departure" && rawStatus!=="departed" && rwyMs-TAXI_MS > estMs+5*60000) estMs=rwyMs-TAXI_MS;
+    const local=(mv.scheduledTime.local||mv.scheduledTime.utc);
+    return {
+      schedMs, estMs, sortMs:estMs, schedHM:local.slice(11,16), rawStatus, direction, number,
+      code:al.iata.toUpperCase(), airline:(al.name||"").toUpperCase(), apt:apt.iata||"",
+      live:!isNaN(revMs),
+      place:(apt.municipalityName||apt.name||apt.iata||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase(),
+      gate:(mv.gate||"").toString().toUpperCase()
     };
-    const s=liveStatus(f, now.getTime());
-    f.status=s.status; f.statusClass=s.statusClass;
-    return f;
   }catch(e){ return null; }
 }
 
@@ -641,6 +702,7 @@ function buildGrid(){
     rowsEl.appendChild(row);
     tileMap.push(rowTiles);
   }
+  setColHead();
   render(true);
 }
 
@@ -715,78 +777,70 @@ function render(instant){
 }
 
 /* ---------- data refresh ---------- */
-let refreshTimer=null;
-/* Live data is cached PER DIRECTION so flipping Departures<->Arrivals (incl. auto-cycle)
-   never spends an API call. A hard refresh fetches both directions when cycling is on,
-   else just the one being shown. */
-let liveCache={Departure:null, Arrival:null};
 function processList(list, custom){
   const now=Date.now();
   if(custom) return list.slice().sort((a,b)=>b.sortMs-a.sortMs).slice(0, layoutInfo.rows);
-  return list.filter(f=>f.sortMs > now - 12*60000)   // drop flights gone >12 min
-             .sort((a,b)=>a.sortMs-b.sortMs)
-             .slice(0, layoutInfo.rows);
+  return list.filter(f=>{
+      // the feed itself said "not gone yet" after the due time: hold the row longer
+      const overdue = f.estMs!=null && !isDone(f) && liveData && f.estMs < liveData.at;
+      return f.sortMs > now - (overdue?30:12)*60000;
+    }).sort((a,b)=>a.sortMs-b.sortMs).slice(0, layoutInfo.rows);
 }
-/* show the current direction from cache, re-deriving real-flight statuses from the
-   clock so the board is correct the instant we cycle to it (no fetch) */
-function displayFromCache(instant){
+function setFoot(text, warn, credit){
+  document.getElementById("footState").textContent=text;
+  document.getElementById("foot").classList.toggle("warn", !!warn);
+  document.getElementById("footCredit").style.display=credit?"":"none";
+  document.getElementById("statusLine").textContent=text;
+}
+function showDemo(why, instant){
+  flightCache=processList(buildDemo(direction),false);
+  setFoot("Demo: not real flights"+(why?" ("+why+")":""), true, false);
+  render(instant);
+}
+/* draw the current direction from saved data, re-deriving statuses from the clock (no fetch) */
+function displayLive(instant){
   const now=Date.now();
-  const raw=(liveCache[direction]||[]).map(f=>{
-    if(f.schedMs!=null){ const s=liveStatus(f, now); f.status=s.status; f.statusClass=s.statusClass; }
-    return f;
-  });
-  flightCache=processList(raw, false);
+  flightCache=processList((liveData[direction]||[]).map(f=>({...f, ...liveStatus(f,now)})), false);
+  const late=now-liveData.at > refreshMs()+10*60000;
+  setFoot((late?"Live data is behind":"Live")+" · updated "+fmtApt(liveData.at)+
+          (late&&retry.msg?" ("+retry.msg+")":"")+" · statuses between updates are estimates", late, true);
   render(instant);
 }
 async function refresh(instant){
-  const sl=document.getElementById("statusLine");
   // custom feed hook (sibling boards / sandbox demos)
   if(typeof window.FLEETBOARD_FEED==="function"){
-    try{ const l=await window.FLEETBOARD_FEED(direction)||[]; flightCache=processList(l,true); if(sl)sl.textContent="Custom feed · "+fmtHM(new Date()); }
-    catch(e){ flightCache=processList(buildDemo(direction),false); if(sl)sl.textContent="Feed failed · demo"; }
+    try{ const l=await window.FLEETBOARD_FEED(direction)||[]; flightCache=processList(l,true); setFoot("Custom feed · "+fmtHM(new Date())); }
+    catch(e){ showDemo("feed failed",instant); return; }
     render(instant); return;
   }
-  if(cfg.mode==="live" && activeKey()){
-    const dirs = cfg.cycle ? ["Departure","Arrival"] : [direction];
+  if(cfg.mode!=="live"){ showDemo("",instant); return; }
+  if(!activeKey()){ showDemo("add a RapidAPI key in Settings",instant); return; }
+  loadLive();
+  if(fetchDue()){
+    const iata=cfg.iata; inFlight=true;
+    if(!liveData){ flightCache=[]; setFoot("Loading live flights…"); }
     try{
-      const res=await Promise.all(dirs.map(d=>fetchLive(d)));
-      dirs.forEach((d,i)=>liveCache[d]=res[i]);
-      if(sl) sl.textContent="Live · "+cfg.iata+" · updated "+fmtHM(new Date());
-      displayFromCache(instant);
+      const d=await fetchLive(iata);
+      writeStore(LIVE_KEY+iata,d);
+      if(iata===cfg.iata) liveData=d;
+      retry={n:0,until:0,msg:""};
     }catch(e){
-      liveCache.Departure=null; liveCache.Arrival=null;
-      flightCache=processList(buildDemo(direction),false);
-      if(sl) sl.textContent="Live unavailable ("+e.message+") · demo";
-      render(instant);
+      const wait=RETRY_MIN[Math.min(retry.n,RETRY_MIN.length-1)];
+      retry={n:retry.n+1, until:Date.now()+wait*60000, msg:e.message};
     }
-    return;
+    writeStore(RETRY_KEY,retry);
+    inFlight=false;
+    if(!isLive()) return refresh(instant);           // settings changed while waiting
+    if(iata!==cfg.iata) return refresh(instant);
   }
-  if(cfg.mode==="live"){
-    flightCache=processList(buildDemo(direction),false);
-    if(sl) sl.textContent="Add a RapidAPI key in Settings for live flights · demo";
-    render(instant); return;
-  }
-  flightCache=processList(buildDemo(direction),false);
-  if(sl) sl.textContent="Demo mode · "+fmtHM(new Date());
-  render(instant);
+  if(liveData){ tickClock(); displayLive(instant); }
+  else if(!inFlight) showDemo(retry.msg||"live data unavailable",instant);
 }
 let softTimer=null;
+/* Every 30 s: redraw from the clock. refresh() only calls the API when data is due. */
 function scheduleRefresh(){
-  if(refreshTimer) clearInterval(refreshTimer);
   if(softTimer) clearInterval(softTimer);
-  const ms=Math.max(2, cfg.refresh)*60000;
-  refreshTimer=setInterval(()=>refresh(false), ms);   // hard data pull (uses an API call)
-  softTimer=setInterval(softTick, 30000);             // keep-alive between pulls (no API call)
-}
-/* Every 30 s, keep the board moving WITHOUT spending an API call:
-   demo mode rebuilds its evolving schedule; live mode re-derives each real flight's
-   status from its scheduled time and the clock, so flaps flip as flights progress. */
-function softTick(){
-  if(cfg.mode==="live" && activeKey()){
-    if(liveCache[direction]) displayFromCache(false);   // re-derive statuses from the clock, no fetch
-    return;
-  }
-  refresh(false);                                       // demo evolves
+  softTimer=setInterval(()=>refresh(false), 30000);
 }
 
 /* ---------- direction toggle + auto-cycle ---------- */
@@ -795,9 +849,7 @@ function setDir(d){
   document.getElementById("depBtn").classList.toggle("on",d==="Departure");
   document.getElementById("arrBtn").classList.toggle("on",d==="Arrival");
   setColHead();
-  // live + already cached this direction => just show it, no API call (key for auto-cycle)
-  if(cfg.mode==="live" && activeKey() && liveCache[d]) displayFromCache(false);
-  else refresh(false);
+  refresh(false);   // uses saved data; only calls the API when an update is due
 }
 let cycleTimer=null;
 function setupCycle(){
@@ -823,10 +875,11 @@ function setColHead(){
 
 /* ---------- clock ---------- */
 function tickClock(){
-  const now=new Date();
-  document.getElementById("clockT").textContent=fmtHM(now);
+  const now=new Date(), apt=isLive() && liveData && liveData.off!=null;
+  const d=apt ? new Date(now.getTime()+liveData.off*60000) : now;   // airport-local wall clock
+  document.getElementById("clockT").textContent=apt ? fmtApt(now.getTime()) : fmtHM(now);
   document.getElementById("clockD").textContent=
-    now.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}).toUpperCase();
+    d.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",...(apt?{timeZone:"UTC"}:{})}).toUpperCase();
 }
 
 /* ---------- full screen ---------- */
@@ -888,6 +941,7 @@ function startBoard(noSound){
   document.getElementById("gate").style.display="none";
   keepAwake();
   buildGrid();
+  scheduleRefresh(); setupCycle();
   refresh(false);
   // one-time Wall Mode prompt (skipped in embed/preview)
   if(!EMBED){ try{ if(!localStorage.getItem("fleetboard.wallSeen")) setTimeout(showWall,800); }catch(e){} }
@@ -972,14 +1026,15 @@ function pickAirport(code){
 function applySettings(keepOpen){
   const iata=(document.getElementById("setIata").value||"SFO").toUpperCase().replace(/[^A-Z]/g,"").slice(0,3)||"SFO";
   cfg.iata=iata;
-  cfg.key=document.getElementById("setKey").value.trim();
-  cfg.refresh=Math.max(2,Math.min(120,parseInt(document.getElementById("setRefresh").value)||12));
+  const newKey=document.getElementById("setKey").value.trim();
+  if(newKey!==cfg.key){ cfg.key=newKey; retry={n:0,until:0,msg:""}; writeStore(RETRY_KEY,retry); }
+  cfg.refresh=Math.max(cfg.key?2:FREE_MIN_REFRESH,Math.min(360,parseInt(document.getElementById("setRefresh").value)||FREE_MIN_REFRESH));
   if(!isPro()){ if(cfg.theme==="amber")cfg.theme="classic"; cfg.scan=false; }
   saveCfg();
   applyTheme();
   document.getElementById("aptIata").textContent=cfg.iata;
   document.getElementById("aptName").textContent=aptName(cfg.iata);
-  liveCache={Departure:null, Arrival:null};   // airport/key/mode may have changed: refetch fresh
+  liveData=null; loadLive(); tickClock();     // reuse saved flights for this airport if still fresh
   buildGrid();          // rebuild (badge / layout may have changed)
   setColHead();
   scheduleRefresh();
@@ -1025,7 +1080,7 @@ function boot(){
   if(!fsSupported()){ const b=document.getElementById("fsBtn"); if(b) b.style.display="none"; }
   tickClock(); setInterval(tickClock,1000);
   setColHead();
-  scheduleRefresh(); setupCycle();
+  purgeOldLive(); loadLive();
   setInterval(burnShift, 90000);
   // register service worker for PWA/offline (ignored on file://)
   if("serviceWorker" in navigator && location.protocol.startsWith("http")){

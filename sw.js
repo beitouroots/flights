@@ -2,7 +2,7 @@
    The board (index.html) + icons are precached so an old iPad keeps showing the
    board even if Wi-Fi drops. Cross-origin API calls (AeroDataBox/RapidAPI)
    are never intercepted — they go straight to the network. Bump CACHE to ship updates. */
-const CACHE = "flights-v1";
+const CACHE = "flights-v2";
 const SHELL = [
   "./index.html",
   "./manifest.json",
