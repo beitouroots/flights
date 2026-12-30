@@ -485,7 +485,7 @@ function finalizeFlight(f, direction, now){
     else { status="CHECK IN"; cls="s-white"; }
   }
   return {
-    sortMs: revised.getTime(), schedHM: fmtHM(f.sched),
+    sortMs: revised.getTime(), schedMs, schedHM: fmtHM(f.sched),
     number:f.number, code:f.code, airline:f.airline,
     place:f.place, gate:f.gate, status, statusClass:cls
   };
@@ -781,14 +781,23 @@ function render(instant){
 }
 
 /* ---------- data refresh ---------- */
+const MAX_LATE=4;
 function processList(list, custom){
   const now=Date.now();
   if(custom) return list.slice().sort((a,b)=>b.sortMs-a.sortMs).slice(0, layoutInfo.rows);
-  return list.filter(f=>{
+  const shown=list.filter(f=>{
       // the feed itself said "not gone yet" after the due time: hold the row longer
       const overdue = f.estMs!=null && !isDone(f) && liveData && f.estMs < liveData.at;
       return f.sortMs > now - (overdue?30:12)*60000;
-    }).sort((a,b)=>a.sortMs-b.sortMs).slice(0, layoutInfo.rows);
+    });
+  // Classic airport order: by SCHEDULED time, so a delayed flight keeps its spot. Flights
+  // already past schedule get at most MAX_LATE rows (soonest out first) so the next
+  // departures always show.
+  const late=shown.filter(f=>f.schedMs<now && f.sortMs>now).sort((a,b)=>a.sortMs-b.sortMs);
+  const hidden=new Set(late.slice(MAX_LATE));
+  return shown.filter(f=>!hidden.has(f))
+             .sort((a,b)=>a.schedMs-b.schedMs || a.sortMs-b.sortMs)
+             .slice(0, layoutInfo.rows);
 }
 function setFoot(text, warn, credit){
   document.getElementById("footState").textContent=text;
