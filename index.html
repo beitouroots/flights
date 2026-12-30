@@ -781,7 +781,6 @@ function render(instant){
 }
 
 /* ---------- data refresh ---------- */
-const MAX_LATE=4;
 function processList(list, custom){
   const now=Date.now();
   if(custom) return list.slice().sort((a,b)=>b.sortMs-a.sortMs).slice(0, layoutInfo.rows);
@@ -790,11 +789,11 @@ function processList(list, custom){
       const overdue = f.estMs!=null && !isDone(f) && liveData && f.estMs < liveData.at;
       return f.sortMs > now - (overdue?30:12)*60000;
     });
-  // Classic airport order: by SCHEDULED time, so a delayed flight keeps its spot. Flights
-  // already past schedule get at most MAX_LATE rows (soonest out first) so the next
-  // departures always show.
-  const late=shown.filter(f=>f.schedMs<now && f.sortMs>now).sort((a,b)=>a.sortMs-b.sortMs);
-  const hidden=new Set(late.slice(MAX_LATE));
+  // Classic airport order: by SCHEDULED time, so a delayed flight keeps its spot. Everything
+  // already past schedule (delayed, closing, departed, cancelled) shares a third of the rows,
+  // nearest to now first, so a bad day never pushes the next departures off the board.
+  const past=shown.filter(f=>f.schedMs<now).sort((a,b)=>Math.abs(a.sortMs-now)-Math.abs(b.sortMs-now));
+  const hidden=new Set(past.slice(Math.ceil(layoutInfo.rows/3)));
   return shown.filter(f=>!hidden.has(f))
              .sort((a,b)=>a.schedMs-b.schedMs || a.sortMs-b.sortMs)
              .slice(0, layoutInfo.rows);
