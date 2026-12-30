@@ -243,8 +243,8 @@
     </div>
     <div class="center">
       <div class="toggle">
-        <button id="depBtn" class="on" onclick="setDir('Departure')">Departures</button>
-        <button id="arrBtn" onclick="setDir('Arrival')">Arrivals</button>
+        <button id="depBtn" class="on" onclick="pickDir('Departure')">Departures</button>
+        <button id="arrBtn" onclick="pickDir('Arrival')">Arrivals</button>
       </div>
     </div>
     <div class="right">
@@ -306,6 +306,16 @@
         <div class="hint">The built-in free key refreshes every 150 minutes at most, so one always-on board fits the monthly allowance. Your own key can go lower.</div>
       </div>
       <div class="fld">
+        <label>Switch departures / arrivals</label>
+        <div class="seg" id="cycleSeg">
+          <button data-sec="0">Stay put</button>
+          <button data-sec="15">15 sec</button>
+          <button data-sec="30">30 sec</button>
+          <button data-sec="60">1 min</button>
+        </div>
+        <div class="hint">Stay put keeps the board on whichever you tapped last, Departures or Arrivals.</div>
+      </div>
+      <div class="fld">
         <label>Theme</label>
         <div class="seg" id="themeSeg">
           <button data-theme="classic">Classic</button>
@@ -314,7 +324,6 @@
       </div>
       <div class="fld">
         <div class="sw"><div><span>Flip-clack sound</span><small>The classic Solari clatter on each flip</small></div><div class="knob" id="kSound" onclick="toggleKnob('sound')"></div></div>
-        <div class="sw"><div><span>Auto-cycle Dep / Arr</span><small>Switch boards every 20 s, hands-free</small></div><div class="knob" id="kCycle" onclick="toggleKnob('cycle')"></div></div>
         <div class="sw"><div><span>Burn-in shift</span><small>Nudges the board 1px to protect old screens</small></div><div class="knob" id="kBurn" onclick="toggleKnob('burn')"></div></div>
         <div class="sw"><div><span>Airline badge</span><small>Show the 2-letter airline code chip</small></div><div class="knob" id="kBadge" onclick="toggleKnob('badge')"></div></div>
         <div class="sw"><div><span>Scanline texture <span class="lockchip" id="scanLock">PRO</span></span><small>Subtle CRT-style overlay</small></div><div class="knob" id="kScan" onclick="toggleKnob('scan')"></div></div>
@@ -387,11 +396,11 @@ const SELF_USE = true;
 /* ---------- config / persistence ---------- */
 const DEFAULTS = {
   iata:"SFO", mode:"live", key:"", refresh:150, theme:"classic", v:2,
-  sound:true, cycle:true, burn:true, badge:true, scan:false
+  sound:true, cycleSec:15, dir:"Departure", burn:true, badge:true, scan:false
 };
 function activeKey(){ return (cfg.key && cfg.key.trim()) || EMBEDDED_KEY || ""; }
 function loadCfg(){
-  try{ const j=JSON.parse(localStorage.getItem(CFG_KEY)); if(j&&typeof j==="object"){ if(!(j.v>=2)){ j.refresh=DEFAULTS.refresh; j.v=2; } return {...DEFAULTS,...j}; } }catch(e){}
+  try{ const j=JSON.parse(localStorage.getItem(CFG_KEY)); if(j&&typeof j==="object"){ if(!(j.v>=2)){ j.refresh=DEFAULTS.refresh; j.v=2; } if(j.cycle===false && j.cycleSec==null) j.cycleSec=0; delete j.cycle; return {...DEFAULTS,...j}; } }catch(e){}
   return {...DEFAULTS};
 }
 function saveCfg(){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){} }
@@ -672,7 +681,7 @@ function computeLayout(){
 function getCSS(v){ return getComputedStyle(document.documentElement).getPropertyValue(v)||"6px"; }
 
 /* ---------- build the static tile grid once per layout ---------- */
-let direction = "Departure";
+let direction = cfg.dir==="Arrival" ? "Arrival" : "Departure";
 let flightCache = [];   // last fetched/sorted list
 let tileMap = [];       // [rowIndex][colIndex] = array of flap elements
 
@@ -856,17 +865,22 @@ function scheduleRefresh(){
 }
 
 /* ---------- direction toggle + auto-cycle ---------- */
+function syncDirButtons(){
+  document.getElementById("depBtn").classList.toggle("on",direction==="Departure");
+  document.getElementById("arrBtn").classList.toggle("on",direction==="Arrival");
+}
+/* a tap: remember the choice, and restart the timer so the tapped board gets its full turn */
+function pickDir(d){ cfg.dir=d; saveCfg(); setDir(d); setupCycle(); }
 function setDir(d){
   direction=d;
-  document.getElementById("depBtn").classList.toggle("on",d==="Departure");
-  document.getElementById("arrBtn").classList.toggle("on",d==="Arrival");
+  syncDirButtons();
   setColHead();
   refresh(false);   // uses saved data; only calls the API when an update is due
 }
 let cycleTimer=null;
 function setupCycle(){
   if(cycleTimer){ clearInterval(cycleTimer); cycleTimer=null; }
-  if(cfg.cycle){ cycleTimer=setInterval(()=>setDir(direction==="Departure"?"Arrival":"Departure"), 20000); }
+  if(cfg.cycleSec>0) cycleTimer=setInterval(()=>setDir(direction==="Departure"?"Arrival":"Departure"), cfg.cycleSec*1000);
 }
 function setColHead(){
   const ch=document.getElementById("colhead");
@@ -1001,10 +1015,11 @@ function syncSettingsUI(){
   document.getElementById("setRefresh").value=cfg.refresh;
   document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.mode===cfg.mode));
   document.querySelectorAll("#themeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.theme===cfg.theme));
+  document.querySelectorAll("#cycleSeg button").forEach(b=>b.classList.toggle("on",+b.dataset.sec===cfg.cycleSec));
   document.querySelectorAll("#modeSeg .lk, #themeSeg .lk").forEach(s=>s.style.display=pro?"none":"inline");
   const scanLock=document.getElementById("scanLock"); if(scanLock) scanLock.style.display=pro?"none":"inline";
   document.getElementById("keyFld").style.display = cfg.mode==="live"?"block":"none";
-  ["sound","cycle","burn","badge","scan"].forEach(k=>{
+  ["sound","burn","badge","scan"].forEach(k=>{
     const el=document.getElementById("k"+k.charAt(0).toUpperCase()+k.slice(1));
     if(el) el.classList.toggle("on", !!cfg[k]);
   });
@@ -1016,6 +1031,13 @@ document.querySelectorAll("#modeSeg button").forEach(b=>b.onclick=()=>{
 document.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{
   if(b.dataset.theme==="amber" && !isPro()){ openPaywall(); return; }
   cfg.theme=b.dataset.theme; document.querySelectorAll("#themeSeg button").forEach(x=>x.classList.toggle("on",x===b));
+});
+/* takes effect right away; "Stay put" returns to the last board tapped */
+document.querySelectorAll("#cycleSeg button").forEach(b=>b.onclick=()=>{
+  cfg.cycleSec=+b.dataset.sec; saveCfg();
+  document.querySelectorAll("#cycleSeg button").forEach(x=>x.classList.toggle("on",x===b));
+  if(!cfg.cycleSec && direction!==cfg.dir) setDir(cfg.dir);
+  setupCycle();
 });
 function toggleKnob(k){
   if(k==="scan" && !isPro() && !cfg[k]){ openPaywall(); return; }
@@ -1091,7 +1113,7 @@ function boot(){
   applyTheme();
   if(!fsSupported()){ const b=document.getElementById("fsBtn"); if(b) b.style.display="none"; }
   tickClock(); setInterval(tickClock,1000);
-  setColHead();
+  syncDirButtons(); setColHead();
   purgeOldLive(); loadLive();
   setInterval(burnShift, 90000);
   // register service worker for PWA/offline (ignored on file://)
@@ -1106,7 +1128,7 @@ boot();
 if(EMBED) startBoard(true);  // live preview inside the Studio page / kiosk auto-start
 
 /* expose for inline handlers */
-window.setDir=setDir; window.startBoard=startBoard; window.openSettings=openSettings;
+window.setDir=setDir; window.pickDir=pickDir; window.startBoard=startBoard; window.openSettings=openSettings;
 window.closeSettings=closeSettings; window.applySettings=applySettings; window.toggleKnob=toggleKnob;
 window.showWall=showWall; window.hideWall=hideWall; window.toggleFullscreen=toggleFullscreen;
 window.openPaywall=openPaywall; window.closePaywall=closePaywall; window.buyPro=buyPro; window.restorePro=restorePro;
